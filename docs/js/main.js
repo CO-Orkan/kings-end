@@ -346,6 +346,7 @@ function describe(g) {
     if (sum(g.hand) < need) return { html: `Ta main ne suffit pas pour encaisser ${need}. Seul un Bouffon peut te sauver.`, cls: 'bad' };
     return { html: `Encaisse <b>${need}</b> : défausse des cartes. Choisi : <b>${got}</b> sur ${need}.`, ok: got >= need };
   }
+  if (!g.hand.length) return { html: `Ta main est vide : ${g.soloJesters ? 'seul un Bouffon peut la refaire' : 'tu ne peux que passer'}.`, cls: 'bad' };
   if (!cards.length) return { html: 'À toi. Choisis tes cartes pour attaquer.' };
   const err = playError(cards);
   if (err) return { html: err, cls: 'bad' };

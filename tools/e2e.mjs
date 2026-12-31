@@ -32,6 +32,7 @@ async function step(players) {
     }
     if (await p.locator('[data-do=play]').count()) {
       const cards = p.locator('.hand .card');
+      if (!(await cards.count())) { await p.click('[data-do=yield]:not([disabled]), [data-do=soloJester]', { timeout: 3000 }); return true; }
       await cards.nth(Math.min(await cards.count() - 1, 4)).click({ position: { x: 12, y: 20 } });
       await p.click('[data-do=play]:not([disabled])', { timeout: 3000 }); return true;
     }

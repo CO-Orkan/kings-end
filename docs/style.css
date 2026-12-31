@@ -61,13 +61,16 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .home .foot { display: flex; gap: 22px; }
 .err { background: var(--ink); color: var(--paper); padding: 9px 12px; }
 .code, .lobby h2, .castle span, .card .idx b { font-family: Grenze, serif; font-weight: 600; }
-.code { font-size: clamp(66px, 9vw, 104px); letter-spacing: .07em; display: block; line-height: .9; }
-.lobby { display: grid; gap: 16px; }
+/* Taille liée au panneau : même WWWWW, l'ID le plus large, doit tenir. */
+.code { font-size: 21cqi; letter-spacing: .04em; white-space: nowrap; display: block; line-height: .9; }
+.lobby { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; container-type: inline-size; }
 .lobby h2 { font-size: 30px; }
 .seats { list-style: none; padding: 0; border-top: 2px solid var(--ink); }
 .seats li { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 2px; border-bottom: 1px solid var(--ink); font-size: 21px; }
 .seats li.free { font-style: italic; }
-.seats small { font-size: 16px; }
+.seats li { gap: 10px; }
+.seats span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seats small { font-size: 16px; white-space: nowrap; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 
 /* Table de jeu */
