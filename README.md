@@ -26,7 +26,9 @@ Le jeu est alors sur `https://co-orkan.github.io/kings-end/`.
 | Commande | Effet |
 |---|---|
 | `npm test` | Règles, sièges, reconnexion, et 4000 parties simulées |
-| `node tools/e2e.mjs duo` | Vraie partie entre deux navigateurs (aussi : `quatre`, `solo`, `solofin`) ; Edge requis, `npm start` lancé |
+| `node tools/e2e.mjs duo` | Vraie partie entre deux navigateurs (aussi : `quatre`, `solo`, `solofin`, `fiche`) ; Edge requis, `npm start` lancé |
+| `node tools/fx.mjs images` | Planches d'images des quatre paliers de coup (`sons` : mesure de chaque bruitage) |
+| `npm run stamp` | Versionne les modules dans `index.html`, à lancer avant chaque publication |
 | `npm run vendor` | Régénère `docs/vendor/` après une mise à jour des dépendances, ou l'usage d'une nouvelle classe three.js |
 
 ## Comment ça marche
@@ -34,7 +36,8 @@ Le jeu est alors sur `https://co-orkan.github.io/kings-end/`.
 - `docs/` est le site complet, servi tel quel, sans compilation.
 - `engine.js` contient les règles ; `room.js` la table et les sièges ; `net.js` le réseau.
 - **L'hôte arbitre.** Sa page contient la partie ; les autres s'y connectent en direct (WebRTC) et ne reçoivent que leur propre main. Le service public gratuit de PeerJS assure la mise en relation.
-- `ink.js` est le moteur de gravure, `sculpt.js` modèle les figures par le code, `scene.js` les anime. Il n'y a aucun fichier image ni son.
+- `ink.js` est le moteur de gravure, `sculpt.js` modèle les figures par le code, `scene.js` les anime. Il n'y a aucun fichier image.
+- `audio.js` mixe de vrais enregistrements CC0 de Kenney (`docs/audio/CREDITS.txt`) avec des sons synthétisés ; `inspect.js` gère la fiche qui s'ouvre quand le curseur reste immobile.
 
 ## Limites connues
 

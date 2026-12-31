@@ -475,6 +475,12 @@ export function sculptHall() {
   return k.build();
 }
 
+/** Éclat projeté par un coup : emblème d'enseigne, ou morceau de pierre. */
+export function sculptChip(kind) {
+  if (kind === 'stone') return new Kit().add(new THREE.OctahedronGeometry(1, 0), { scale: [1, 0.7, 0.8], fine: 4, tone: 0.1 }).build();
+  return new Kit().add(emblem(kind, 0.4), { spot: 1, fine: 6 }).build();
+}
+
 // --- Motifs de cartes --------------------------------------------------------
 
 const PIPS = {

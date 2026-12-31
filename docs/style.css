@@ -7,7 +7,7 @@
 @property --paper { syntax: '<color>'; inherits: true; initial-value: #c5cdf0; }
 @property --ink { syntax: '<color>'; inherits: true; initial-value: #120f33; }
 @property --spot { syntax: '<color>'; inherits: true; initial-value: #5d64e6; }
-body, .card, .tint { --paper: #c5cdf0; --ink: #120f33; --spot: #5d64e6; }
+body, .card, .tint, .tip { --paper: #c5cdf0; --ink: #120f33; --spot: #5d64e6; }
 [data-suit=H] { --paper: #f3c6c1; --ink: #3a0616; --spot: #e0364c; }
 [data-suit=D] { --paper: #f5d679; --ink: #141d4d; --spot: #ee7f1f; }
 [data-suit=C] { --paper: #bfe2c4; --ink: #07281f; --spot: #35a56b; }
@@ -139,6 +139,35 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 
 .call { position: absolute; left: 50%; top: 45%; translate: -50% 0; pointer-events: none; font: 800 clamp(34px, 5vw, 70px)/.95 Gotisch; text-align: center; background: var(--ink); color: var(--paper); padding: .08em .5em .2em; animation: call 1.5s both; z-index: 20; max-width: 92vw; width: max-content; }
 .call.spot { background: var(--spot); color: var(--ink); }
+/* Chiffres des dégâts : ils grandissent avec le coup. */
+.blow { --s: 1; position: absolute; left: 50%; top: 33%; z-index: 21; translate: -50% -50%; pointer-events: none; display: grid; justify-items: center;
+  font: 800 calc(var(--s) * clamp(54px, 8vw, 104px))/.8 Gotisch; color: var(--paper); -webkit-text-stroke: calc(var(--s) * 9px) var(--ink); paint-order: stroke fill; }
+.blow small { font: 600 26px/1 Grenze; -webkit-text-stroke: 0; background: var(--spot); color: var(--ink); padding: 3px 14px 6px; border: 2px solid var(--ink); }
+.blow.t1 { --s: .8; animation: blow1 1.1s both; }
+.blow.t2 { --s: 1.15; animation: blow2 1.3s both; }
+.blow.t3 { --s: 1.7; color: var(--spot); animation: blow3 1.5s both; }
+.blow.t4 { --s: 2.7; color: var(--spot); animation: blow4 1.75s both; }
+@keyframes blow1 { 0% { opacity: 0; transform: translateY(12px); } 15% { opacity: 1; transform: none; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-46px); } }
+@keyframes blow2 { 0% { opacity: 0; transform: scale(1.8) rotate(-6deg); } 14% { opacity: 1; transform: scale(1) rotate(-4deg); } 75% { opacity: 1; transform: rotate(-4deg); } 100% { opacity: 0; transform: translateY(-60px) rotate(-4deg); } }
+@keyframes blow3 { 0% { opacity: 0; transform: scale(3.2) rotate(9deg); } 13% { opacity: 1; transform: scale(.9) rotate(-5deg); } 20% { transform: scale(1.08) rotate(-5deg); } 27%, 76% { opacity: 1; transform: scale(1) rotate(-5deg); } 100% { opacity: 0; transform: scale(1.25) rotate(-5deg); } }
+@keyframes blow4 { 0% { opacity: 0; transform: scale(5) rotate(16deg); } 11% { opacity: 1; transform: scale(.82) rotate(-7deg); } 16% { transform: scale(1.16) rotate(-4deg); } 21% { transform: scale(.95) rotate(-7deg); } 27%, 78% { opacity: 1; transform: scale(1) rotate(-6deg); } 100% { opacity: 0; transform: scale(1.7) rotate(-6deg); } }
+.thrown { position: fixed; z-index: 19; margin: 0; pointer-events: none; --cw: clamp(48px, min(5vw, 9vh), 76px); }
+
+/* Anneau d'attente et fiche de carte */
+.dwell { position: fixed; z-index: 50; width: 58px; height: 58px; translate: -50% -50%; pointer-events: none; }
+.dwell svg { display: block; rotate: -90deg; overflow: visible; }
+.dwell circle { fill: none; stroke: var(--paper); stroke-width: 8; }
+.dwell .fill { stroke: var(--ink); stroke-width: 4.5; stroke-dasharray: 1; stroke-dashoffset: 1; animation: ringfill .7s linear forwards; }
+@keyframes ringfill { to { stroke-dashoffset: 0; } }
+.tip { position: fixed; z-index: 49; width: min(330px, calc(100vw - 24px)); padding: 12px 16px 15px; pointer-events: none; display: grid; gap: 7px; font-size: 18px; line-height: 1.24; animation: pop .16s; }
+.tip h3 { font-size: 29px; display: flex; align-items: center; gap: 8px; }
+.tip h3 .glyph { fill: var(--spot); }
+.tip b { font-weight: 600; }
+.tip .versus { border-block: 1px solid var(--ink); padding: 7px 0 8px; }
+.tip .blocked { background: var(--ink); color: var(--paper); padding: 5px 10px 7px; }
+.table .card { pointer-events: auto; }
+.card { -webkit-touch-callout: none; user-select: none; touch-action: manipulation; }
+
 .emotes { position: absolute; right: clamp(14px, 2.4vw, 36px); bottom: 18px; }
 .emotes .menu { position: absolute; right: 0; bottom: 54px; width: 190px; display: grid; background: var(--paper); border: 2px solid var(--ink); z-index: 10; }
 .emotes .menu button { text-align: left; padding: 8px 12px; min-height: 40px; }
@@ -220,4 +249,4 @@ dialog td, dialog th { border-bottom: 1px solid var(--ink); padding: 5px 24px 5p
   .orders { margin-bottom: 14px; }
   .foe .immune { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; } .call { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; } .call, .blow { animation: none !important; } .dwell .fill { animation-duration: .7s !important; } }

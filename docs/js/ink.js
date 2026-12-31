@@ -32,8 +32,12 @@ export function engraving({ backdrop = false } = {}) {
       in vec3 aInk; out vec3 vL, vN, vV, vInk; out float vZ;
       void main(){
         vL = position; vInk = aInk;
-        vec4 w = modelMatrix*vec4(position,1.);
-        vN = mat3(modelMatrix)*normal; vV = cameraPosition-w.xyz;
+        mat4 M = modelMatrix;
+        #ifdef USE_INSTANCING
+          M = modelMatrix*instanceMatrix;
+        #endif
+        vec4 w = M*vec4(position,1.);
+        vN = mat3(M)*normal; vV = cameraPosition-w.xyz;
         vec4 mv = viewMatrix*w; vZ = -mv.z; gl_Position = projectionMatrix*mv;
       }`,
     fragmentShader: /* glsl */`
@@ -94,16 +98,22 @@ export class Press {
         tInk: { value: null }, tGeo: { value: null }, uRes: { value: new THREE.Vector2() }, uPx: { value: 1 },
         uPaper: { value: this.palette.paper }, uInk: { value: this.palette.ink }, uSpot: { value: this.palette.spot },
         uShift: { value: 1 }, uFlash: { value: 0 },
+        // Effets de coup : onde de choc, lignes de vitesse, entailles, négatif.
+        uHit: { value: new THREE.Vector2(0.5, 0.55) }, uWave: { value: new THREE.Vector2(0, 0) }, uLines: { value: 0 }, uSeed: { value: 0 }, uNeg: { value: 0 },
+        uCut: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uCutSize: { value: new THREE.Vector2(0.5, 0.02) },
       },
       vertexShader: 'out vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
       fragmentShader: /* glsl */`
         precision highp float; in vec2 vUv; out vec4 o;
         uniform sampler2D tInk, tGeo; uniform vec2 uRes; uniform float uPx, uShift, uFlash; uniform vec3 uPaper, uInk, uSpot;
+        uniform vec2 uHit, uWave, uCutSize; uniform float uLines, uSeed, uNeg; uniform vec4 uCut[6];
         ${NOISE}
         void main(){
+          vec2 asp = vec2(uRes.x/uRes.y, 1.), hp = (vUv-uHit)*asp; float hd = length(hp); vec2 hn = hp/max(hd,.001);
+          float wave = uWave.y*exp(-pow((hd-uWave.x)/.05,2.));
           vec2 px = uPx/uRes, q = vUv*uRes/uPx;
           vec2 wob = vec2(noise(vec3(q*.06,1.)), noise(vec3(q*.06,9.)))-.5;
-          vec2 uv = vUv+wob*px*1.6;
+          vec2 uv = vUv+wob*px*1.6-hn/asp*wave*.055;
           float r = .95+.7*noise(vec3(q*.02,3.));
           vec4 c = texture(tGeo,uv);
           vec4 a = texture(tGeo,uv+vec2(px.x*r,0.)), b = texture(tGeo,uv-vec2(px.x*r,0.));
@@ -114,12 +124,29 @@ export class Press {
           float front = max(texture(tInk,uv).b, max(max(texture(tInk,uv+vec2(px.x*2.,0.)).b, texture(tInk,uv-vec2(px.x*2.,0.)).b), max(texture(tInk,uv+vec2(0.,px.y*2.)).b, texture(tInk,uv-vec2(0.,px.y*2.)).b)));
           float ink = max(texture(tInk,uv).r, edge*front);
           float spot = max(texture(tInk, uv+vec2(1.7,-1.2)*px*uShift).g, edge*(1.-front)*.8);
+          // Front de l'onde, tiré en encre et cassé par le grain.
+          ink = max(ink, step(abs(hd-uWave.x), .007*uWave.y)*step(.35, noise(vec3(hn*9.,uSeed))));
+          // Lignes de vitesse : elles s'épaississent vers les bords.
+          if(uLines>0.){
+            float n1 = noise(vec3(hn*15.,uSeed)), reach = smoothstep(mix(1.1,.3,uLines), 1.15, hd+.12*noise(vec3(hn*30.,uSeed+4.)));
+            ink = max(ink, smoothstep(0.,.03, reach*.62-n1));
+          }
           float grain = noise(vec3(q*.9,5.)), fibre = noise(vec3(q*vec2(.05,.4),2.));
           spot *= 1.-.55*smoothstep(.72,.95,grain);
           ink *= 1.-.45*smoothstep(.86,1.,grain);
-          vec3 col = uPaper*(1.-.035*fibre-.02*grain);
+          vec3 P = mix(uPaper,uInk,uNeg), K = mix(uInk,uPaper,uNeg);
+          vec3 col = P*(1.-.035*fibre-.02*grain);
           col = mix(col, uSpot, clamp(spot+uFlash*(1.-spot)*.75,0.,1.));
-          col = mix(col, uInk, clamp(ink,0.,1.));
+          col = mix(col, K, clamp(ink,0.,1.));
+          // Entailles : un trait de papier vif, bordé d'encre. uCut = (angle, décalage, tête, queue).
+          for(int i=0;i<6;i++){
+            vec4 s = uCut[i]; if(s.z<=s.w) continue;
+            float ca=cos(s.x), sa=sin(s.x); vec2 l = vec2(hp.x*ca+hp.y*sa, -hp.x*sa+hp.y*ca-s.y);
+            l.y += l.x*l.x*.22; float t = l.x/uCutSize.x*.5+.5;
+            float body = smoothstep(s.w,s.w+.12,t)*(1.-smoothstep(s.z-.06,s.z,t))*sin(3.1416*clamp(t,0.,1.));
+            float w = uCutSize.y*body*(1.+.3*(noise(vec3(l.x*22.,s.x,uSeed))-.5)), a = abs(l.y);
+            if(body>0.){ col = mix(col, K, 1.-smoothstep(w*1.55,w*1.55+.0025,a)); col = mix(col, mix(P,uSpot,step(w*.55,a)), (1.-smoothstep(w,w+.002,a))*step(.0005,w)); }
+          }
           o = vec4(col,1.);
         }`,
     });

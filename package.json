@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node tools/serve.js",
     "test": "node --test test/*.test.js",
-    "vendor": "node tools/vendor.js"
+    "vendor": "node tools/vendor.js",
+    "stamp": "node tools/stamp.js"
   },
   "devDependencies": {
     "@fontsource-variable/grenze-gotisch": "^6.0.2",

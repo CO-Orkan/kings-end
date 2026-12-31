@@ -3,6 +3,7 @@ import { playError, preview, sum, valueOf, attackOf, suitOf } from './engine.js'
 import { cheapestDiscard } from './bot.js';
 import { Net, local } from './net.js';
 import { play as sound, isMuted, toggleMute } from './audio.js';
+import { inspector } from './inspect.js';
 import { glyph, label, corner, NAMES, RANK, SUIT, IMMUNE, EMOTES } from './lore.js';
 import { rulesHTML } from './rules.js';
 
@@ -13,6 +14,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const ORDER = { H: 0, S: 1, D: 2, C: 3, X: 4 };
 
 let stage = null;
+let blows = null;          // { BLOWS, tierOf }, chargé avec la scène 3D
 let state = null;          // dernier état affiché
 let screen = 'home';
 let selected = new Set();
@@ -95,22 +97,23 @@ async function animate(next, fast) {
         break;
       case 'immune': call(`Immunité : ${SUIT[e.suit]} sans effet`); sound('immune'); await pause(850); break;
       case 'heal':
-        call(e.n ? `${e.n} carte${e.n > 1 ? 's' : ''} sous la pioche` : 'Défausse vide'); sound('H');
+        call(e.n ? `${e.n} carte${e.n > 1 ? 's' : ''} sous la pioche` : 'Défausse vide'); sound('H'); stage?.flourish('H', e.n);
         cur.game.discard -= e.n; cur.game.tavern += e.n; redraw(); await pause(720);
         break;
       case 'draw': {
         const n = e.counts.reduce((a, b) => a + b, 0);
-        call(n ? `${n} carte${n > 1 ? 's' : ''} piochée${n > 1 ? 's' : ''}` : 'Rien à piocher'); sound('D');
+        call(n ? `${n} carte${n > 1 ? 's' : ''} piochée${n > 1 ? 's' : ''}` : 'Rien à piocher'); sound('D', { n }); stage?.flourish('D', n);
         cur.game.counts = cur.game.counts.map((c, i) => c + e.counts[i]); cur.game.tavern -= n;
         cur.game.hand = [...cur.game.hand, ...g.hand.filter((c) => !cur.game.hand.includes(c)).slice(0, e.counts[next.me])];
         redraw(); await pause(760);
         break;
       }
-      case 'guard': call(`Attaque réduite à ${e.attack}`); sound('S'); cur.game.attack = e.attack; cur.game.enemy.shield += e.n; redraw(); await pause(720); break;
+      case 'guard': call(`Attaque réduite à ${e.attack}`); sound('S'); stage?.flourish('S', e.n); cur.game.attack = e.attack; cur.game.enemy.shield += e.n; redraw(); await pause(720); break;
       case 'jester': call('Immunité brisée', true); sound('jester'); cur.game.enemy.immune = false; cur.game.attack = e.attack; redraw(); await pause(1000); break;
       case 'damage':
-        call(`−${e.n}`, true); sound('hit'); stage?.hit(e.n);
-        cur.game.enemy.hp = e.hp; stage?.wounds(1 - e.hp / cur.game.enemy.maxHp); redraw(); await pause(820);
+        await strikeWith(next.events.find((x) => x.t === 'play')?.cards ?? [], e, fast, () => {
+          cur.game.enemy.hp = e.hp; stage?.wounds(1 - e.hp / cur.game.enemy.maxHp); redraw();
+        });
         break;
       case 'defeat':
         call(e.exact ? 'Coup parfait : rallié à la pioche !' : `${NAMES[e.card]} s'effondre`, e.exact); sound(e.exact ? 'exact' : 'defeat');
@@ -124,9 +127,9 @@ async function animate(next, fast) {
         if (stage) await stage.show(e.card, { instant: fast }); else await pause(900);
         break;
       case 'strike':
-        sound('strike');
+        sound('strike', { atk: e.atk });
         call(e.to === next.me ? `Tu encaisses ${e.atk}` : `${who(e.to)} encaisse ${e.atk}`);
-        if (stage && !fast) await stage.strike(); else await pause(500);
+        if (stage && !fast) await stage.strike(e.atk); else await pause(500);
         break;
       case 'blocked': call('Riposte neutralisée'); sound('S'); await pause(750); break;
       case 'yield': call(e.by === next.me ? 'Tu passes' : `${who(e.by)} passe`); await pause(620); break;
@@ -139,6 +142,47 @@ async function animate(next, fast) {
       case 'lost': sound('lost'); await pause(900); break;
     }
   }
+}
+
+/** Le coup : les cartes jouées filent sur l'ennemi, avec une mise en scène à la mesure des dégâts. */
+async function strikeWith(cards, e, fast, land) {
+  const suits = [...new Set(cards.map(suitOf))], tier = blows?.tierOf(e.n, e.hp === 0) ?? 1;
+  const impact = () => { land(); sound('hit', { tier, suits }); damage(e.n, tier, e.doubled); };
+  if (!stage || fast) { impact(); return wait(fast ? 160 : 820); }
+  const ms = blows.BLOWS[tier].wind;
+  sound('wind', { tier, ms });
+  throwCards(cards, tier, ms);
+  await stage.blow({ tier, suits, doubled: e.doubled }, impact);
+}
+
+function throwCards(cards, tier, ms) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const hit = stage.press.post.uniforms.uHit.value;
+  cards.forEach((c, i) => {
+    const from = $(`.table [data-card="${c}"]`);
+    if (!from) return;
+    const r = from.getBoundingClientRect(), fly = from.cloneNode(true);
+    fly.classList.add('thrown');
+    Object.assign(fly.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, animation: 'none' });
+    document.body.append(fly);
+    const dx = hit.x * innerWidth - r.left - r.width / 2, dy = (1 - hit.y) * innerHeight - r.top - r.height / 2, side = (i - (cards.length - 1) / 2) || (i % 2 ? 1 : -1) * 0.5;
+    // Plus le coup est fort, plus la carte prend d'élan : recul, grossissement, vrille.
+    fly.animate([
+      { transform: 'none', easing: 'cubic-bezier(.2,.8,.4,1)' },
+      { transform: `translate(${side * 34 * tier}px, ${26 * tier}px) scale(${1 + tier * 0.17}) rotate(${side * -14 * tier}deg)`, offset: tier > 2 ? 0.62 : 0.4, easing: 'cubic-bezier(.7,0,1,.6)' },
+      { transform: `translate(${dx}px, ${dy}px) scale(.34) rotate(${side * 200 * (tier - 1) + 20}deg)` },
+    ], { duration: ms, delay: 0, fill: 'forwards' }).finished.finally(() => fly.remove());
+  });
+}
+
+function damage(n, tier, doubled) {
+  $('.call')?.remove();
+  $('.blow')?.remove();
+  const p = document.createElement('p');
+  p.className = `blow t${tier}`;
+  p.innerHTML = `${n}${doubled ? '<small>doublé</small>' : ''}`;
+  app.append(p);
+  setTimeout(() => p.remove(), 900 + tier * 220);
 }
 
 function call(text, spot = false) {
@@ -176,6 +220,7 @@ async function showParade() {
 setInterval(() => { if (screen !== 'game' && !document.hidden) showParade(); }, 9000);
 
 function goHome(error = '') {
+  card.hide();
   const back = screen === 'game';
   stage?.frameFor('home');
   screen = 'home';
@@ -324,6 +369,7 @@ function renderHand(g, locked) {
   const key = hand.join();
   if (el.dataset.key !== key) {
     el.dataset.key = key;
+    queueMicrotask(card.sync);
     let n = 0;
     el.innerHTML = hand.map((c, i) => cardHTML(c, `style="--d:${i - (hand.length - 1) / 2};--n:${seen.has(c) ? 0 : n++}" aria-label="${label(c)}, vaut ${valueOf(c)}"`, 'button')).join('');
     for (const b of el.children) if (!seen.has(b.dataset.card)) b.classList.add('new');
@@ -404,6 +450,31 @@ function renderEnd(g, locked) {
     <div class="actions"><button class="btn main" data-do="again">${state.seats.length === 1 ? 'Rejouer' : 'Retour au salon'}</button><button class="link" data-do="leave">Quitter</button></div></div></div>`);
 }
 
+// --- Fiche d'une carte -----------------------------------------------------------------
+
+const card = inspector({ content: cardSheet, onOpen: () => sound('info') });
+
+function cardSheet(c) {
+  const g = state?.game;
+  if (!g) return '';
+  const v = valueOf(c), s = suitOf(c), r = Number(c.slice(1)), foe = g.enemy;
+  const head = `<h3>${glyph(s)} ${label(c)}</h3>`;
+  if (s === 'X') return `${head}<p>Se joue seul. Il n'inflige aucun dégât, mais <b>brise l'immunité</b> de l'ennemi et évite sa riposte. Tu désignes ensuite qui joue.</p>`;
+  const power = {
+    H: `remet jusqu'à ${v} carte${v > 1 ? 's' : ''} de la défausse sous la pioche`, D: `fait piocher jusqu'à ${v} carte${v > 1 ? 's' : ''}, à tour de rôle`,
+    C: 'double les dégâts', S: `réduit l'attaque de l'ennemi de ${v}`,
+  }[s];
+  const same = Math.min(4, Math.floor(10 / r));
+  const mates = r === 1 ? "Peut accompagner n'importe quelle autre carte, sauf un Bouffon." : `Se combine avec un As${same > 1 && r < 11 ? `, ou avec d'autres ${r} (${same} cartes au plus)` : ''}.`;
+  let versus = '';
+  if (foe) {
+    const p = preview(foe, [c]);
+    const end = p.exact ? '<b>coup parfait</b>, il rejoint la pioche' : p.kills ? '<b>coup fatal</b>' : `il lui restera ${p.hpAfter} points de vie, et ${p.attackAfter ? `sa riposte sera de ${p.attackAfter}` : 'il ne pourra pas riposter'}`;
+    versus = `<p class="versus"><b>${p.damage} dégâts</b> contre ${NAMES[foe.card]} si tu la joues seule : ${end}.</p>${p.blocked.length ? `<p class="blocked">Son pouvoir est annulé : ${NAMES[foe.card]} y est immunisé.</p>` : ''}`;
+  }
+  return `${head}<p>Vaut <b>${v}</b>, pour attaquer comme pour encaisser.</p><p><b>Pouvoir :</b> ${power}.</p>${versus}<p>${mates}</p>`;
+}
+
 // --- Actions ------------------------------------------------------------------------
 
 function toggleCard(c) {
@@ -476,8 +547,8 @@ if (linked && (local.get(`ke-seat-${linked}`) || local.get(`ke-host-${linked}`))
 addEventListener('hashchange', () => { if (screen === 'home' && location.hash.length === 6) { $('form', app).code.value = location.hash.slice(1).toUpperCase(); } });
 
 try {
-  const { Stage } = await import('./scene.js');
-  stage = new Stage($('#stage'));
+  blows = await import('./scene.js');
+  stage = new blows.Stage($('#stage'));
   if (state?.game) { stage.frameFor('game'); $('.hand').dataset.key = ''; render(); } else showParade();
 } catch (e) {
   console.warn('Rendu 3D indisponible, le jeu continue sans.', e);

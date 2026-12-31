@@ -1,5 +1,5 @@
 // Scénarios dans de vrais navigateurs, à travers le vrai courtier PeerJS.
-// Usage : npm start, puis node tools/e2e.mjs <duo|quatre|solo|solofin> [url]
+// Usage : npm start, puis node tools/e2e.mjs <duo|quatre|solo|solofin|fiche> [url]
 import { chromium } from 'playwright-core';
 import { mkdir } from 'node:fs/promises';
 const [, , part = 'duo', url = 'http://localhost:3000/'] = process.argv;
@@ -112,8 +112,46 @@ const scenarios = {
     check(/×1/.test(await p.locator('[data-do=soloJester]').textContent()), 'Bouffon solo consommé');
     await p.click('[data-do=rules]'); await p.waitForTimeout(200); await shot(p, '9-regles'); await p.click('[data-do=close]');
   },
+  /** Fiche de carte : anneau, annulation au mouvement, ouverture, appui long. */
+  async fiche() {
+    const p = await player('Zoe', { width: 1366, height: 768 });
+    await p.click('[value=solo]'); await settled([p]); await p.waitForTimeout(500);
+    const vis = (q) => p.locator(q).isVisible(), box = await p.locator('.hand .card').nth(2).boundingBox();
+    const x = box.x + 30, y = box.y + 60;
+    // Minuté dans la page : le résultat ne dépend pas de la charge de la machine.
+    const seen = await p.evaluate(async ([x, y]) => {
+      const el = document.querySelectorAll('.hand .card')[2], out = [];
+      const move = (dx) => el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x + dx, clientY: y }));
+      const nap = (ms) => new Promise((r) => setTimeout(r, ms)), look = () => out.push([!document.querySelector('.dwell').hidden, !document.querySelector('.tip').hidden].join());
+      move(0); await nap(400); look();      // anneau
+      move(14); look();                     // annulé aussitôt
+      await nap(400); look();               // nouvel anneau
+      move(28); await nap(400); look();     // encore annulé, puis nouvel anneau : toujours pas de fiche
+      await nap(700); look();               // immobile : fiche
+      return out.join(' ');
+    }, [x, y]);
+    check(seen === 'true,false false,false true,false true,false false,true', `anneau, annulation par mouvement, puis fiche (${seen})`);
+    await p.mouse.move(600, 300); await p.waitForTimeout(100);
+    await p.mouse.move(x, y); await p.waitForSelector('.dwell:not([hidden])'); await shot(p, 'fiche-anneau');
+    await p.waitForSelector('.tip:not([hidden])'); await shot(p, 'fiche-ouverte');
+    say(await p.locator('.tip').innerText());
+    await p.mouse.move(600, 300); await p.waitForTimeout(60);
+    check(!(await vis('.tip')), 'quitter la carte ferme la fiche');
+    const press = (ms) => p.evaluate(async (ms) => {
+      const el = document.querySelectorAll('.hand .card')[1], r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, pointerType: 'touch', clientX: r.x + 15, clientY: r.y + 30 };
+      el.dispatchEvent(new PointerEvent('pointerdown', o)); await new Promise((f) => setTimeout(f, ms));
+      el.dispatchEvent(new PointerEvent('pointerup', o)); el.dispatchEvent(new MouseEvent('click', o));
+      return [el.getAttribute('aria-pressed'), !document.querySelector('.tip').hidden];
+    }, ms);
+    const long = await press(1000), quick = await press(80);
+    check(long[0] === 'false' && long[1], 'appui long : fiche ouverte, carte non choisie');
+    check(quick[0] === 'true' && !quick[1], 'appui bref : carte choisie, pas de fiche');
+    await p.click('[data-do=play]'); await p.waitForSelector('.blow', { timeout: 6000 }); await p.waitForTimeout(90); await shot(p, 'coup-en-jeu');
+    check(true, 'coup porté avec chiffres');
+  },
   async solofin() {
     const p = await player('Zoe', { width: 1366, height: 768 });
+    await p.emulateMedia({ reducedMotion: 'reduce' });
     await p.click('[value=solo]'); await settled([p]);
     let seen = false;
     for (let i = 0; i < 1500 && !(await p.locator('.end').count()); i++) { if (!seen && await p.locator('[data-do=suffer]').count()) { seen = true; await p.waitForTimeout(1400); await shot(p, '6-encaisser'); } try { await step([p]); } catch { await p.click('[data-do=soloJester]', { timeout: 3000 }); } }
