@@ -86,7 +86,7 @@ const strings = new Map();
 function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5 } = {}) {
   let b = strings.get(freq);
   if (!b || b.sampleRate !== ctx.sampleRate) {
-    const sr = ctx.sampleRate, len = Math.floor(sr * 1.9), N = Math.round(sr / freq);
+    const sr = ctx.sampleRate, len = Math.floor(sr * 1.9), N = Math.round(sr / freq - 0.5); // le filtre ajoute un demi-échantillon
     b = ctx.createBuffer(1, len, sr);
     const d = b.getChannelData(0);
     let prev = 0;
@@ -101,6 +101,9 @@ function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5 } = {}) {
 const D = { D2: 73.4, A2: 110, D3: 146.8, F3: 174.6, G3: 196, A3: 220, Bb3: 233.1, C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, Fs4: 370, G4: 392, A4: 440, D5: 587.3, Fs5: 740 };
 const strum = (notes, step = 0.045, o = {}) => notes.forEach((n, i) => lute(D[n], { ...o, at: (o.at ?? 0) + i * step, pan: (i / notes.length - 0.5) * 0.5 }));
 
+// Une note par rang, de l'As (grave) au Roi (aigu), en ré mineur : lire sa main compose une mélodie.
+export const NOTES = [146.83, 164.81, 174.61, 196, 220, 233.08, 261.63, 293.66, 329.63, 349.23, 392, 440, 587.33];
+
 // Matière propre à chaque enseigne, ajoutée à l'impact.
 const FLESH = {
   H: (v) => { hit('punch', { vol: v, rate: 0.8 }); hit('cloth', { vol: v * 0.5 }); },
@@ -112,7 +115,10 @@ const FLESH = {
 
 const SOUNDS = {
   pick: () => { hit('tap', { vol: 0.6, rate: 1.4, wet: 0.05 }); hit('card', { vol: 0.22, rate: 1.5, wet: 0.05 }); },
-  info: () => lute(D.A4, { vol: 0.16, wet: 0.4 }),
+  info: ({ rank } = {}) => {
+    if (rank) return lute(NOTES[rank - 1], { vol: 0.34, wet: 0.4 });
+    lute(D.D4, { vol: 0.28 }); lute(415.3, { vol: 0.28, at: 0.09 }); // le Bouffon sonne faux, exprès
+  },
   card: () => { hit('card', { vol: 0.6, wet: 0.12 }); hit('tap', { vol: 0.4, at: 0.07, wet: 0.1 }); },
   turn: () => strum(['D4', 'A4'], 0.11, { vol: 0.34 }),
   /** Élan : discret pour un petit coup, montée menaçante pour un grand. */

@@ -33,7 +33,7 @@ export function inspector({ content, onOpen = () => {} }) {
     const above = c.top - t.height - gap;
     tip.style.left = `${Math.max(10, Math.min(innerWidth - t.width - 14, c.left + c.width / 2 - t.width / 2))}px`;
     tip.style.top = `${Math.max(10, above >= 10 ? above : Math.min(innerHeight - t.height - 14, c.bottom + gap))}px`;
-    onOpen();
+    onOpen(target.dataset.card);
   }
   function arm(target, x, y, touch) {
     cancel();

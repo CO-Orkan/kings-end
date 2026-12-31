@@ -42,8 +42,20 @@ if (part === 'images') {
       }
       out.push({ son: label, crête: +peak.toFixed(2), 'force dB': Math.round(10 * Math.log10(best + 1e-9)), 'durée s': +(end / 44100).toFixed(2), nan });
     }
-    return out;
-  });
+    // Justesse : hauteur mesurée de la note de chaque rang, par autocorrélation.
+    const notes = [];
+    for (let rank = 1; rank <= 13; rank++) {
+      const c = new OfflineAudioContext(2, 44100, 44100);
+      await a.setup(c); a.trigger('info', { rank });
+      const d = (await c.startRendering()).getChannelData(0), at = (l) => { let s = 0; for (let i = 9000; i < 17000; i++) s += d[i] * d[i + l]; return s; };
+      const want = 44100 / a.NOTES[rank - 1];
+      let best = 0, top = -Infinity;
+      for (let l = Math.floor(want * 0.7); l < want * 1.4; l++) { const v = at(l); if (v > top) { top = v; best = l; } }
+      const [x, y, z] = [at(best - 1), top, at(best + 1)], lag = best + (x - z) / (2 * (x - 2 * y + z));
+      notes.push({ rang: rank, 'visée Hz': a.NOTES[rank - 1], 'mesurée Hz': +(44100 / lag).toFixed(1), 'écart cents': Math.round(1200 * Math.log2(want / lag)) });
+    }
+    return Object.assign([out, notes]);
+  }).then(([out, notes]) => { console.table(notes); bad += notes.filter((n) => Math.abs(n['écart cents']) > 15).length; return out; });
   console.table(rows);
   bad += rows.filter((r) => r.nan || r.crête < 0.02 || r.crête > 0.99).length;
 }

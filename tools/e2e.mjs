@@ -68,6 +68,7 @@ const scenarios = {
         const after = await hand();
         check(after === before, `${p === a ? 'hôte' : 'invité'} rechargé, main identique (${before}${after === before ? '' : ' → ' + after})`);
         await a.locator('.players li:nth-child(2):not(.off)').waitFor({ timeout: 40000 });
+        if (stage === 2) for (const q of [a, c]) await q.emulateMedia({ reducedMotion: 'reduce' }); // la suite n'a plus besoin des effets
       }
     }
     await a.waitForSelector('.end', { timeout: 15000 }); await c.waitForSelector('.end', { timeout: 15000 });
