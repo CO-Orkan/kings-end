@@ -2,7 +2,8 @@
 import { playError, preview, sum, valueOf, attackOf, suitOf } from './engine.js';
 import { cheapestDiscard } from './bot.js';
 import { Net, local } from './net.js';
-import { play as sound, isMuted, toggleMute } from './audio.js';
+import { play as sound, levels, setVolume } from './audio.js';
+import { playTheme, stopMusic, setLevel } from './music.js';
 import { inspector } from './inspect.js';
 import { glyph, label, corner, NAMES, RANK, SUIT, IMMUNE, EMOTES } from './lore.js';
 import { rulesHTML } from './rules.js';
@@ -121,7 +122,7 @@ async function animate(next, fast) {
         if (fast) await stage?.show(null); else await (stage ? stage.defeat(e.exact) : wait(900));
         break;
       case 'enemy':
-        setSuit(suitOf(e.card)); sound('enemy', { card: e.card });
+        setSuit(suitOf(e.card)); battleTheme(e.card); sound('enemy', { card: e.card });
         if (cur) { cur.game = { ...g, hand: cur.game.hand, counts: cur.game.counts }; redraw(); } else { state = next; render({ locked: true }); }
         call(NAMES[e.card]);
         if (stage) await stage.show(e.card, { instant: fast }); else await pause(900);
@@ -185,6 +186,9 @@ function damage(n, tier, doubled) {
   setTimeout(() => p.remove(), 900 + tier * 220);
 }
 
+/** Un thème par rang : la musique change quand les Dames, puis les Rois, entrent en scène. */
+const battleTheme = (c) => playTheme({ 11: 'valets', 12: 'dames', 13: 'rois' }[c.slice(1)]);
+
 function call(text, spot = false) {
   $('.call')?.remove();
   const p = Object.assign(document.createElement('p'), { className: 'call' + (spot ? ' spot' : ''), textContent: text });
@@ -221,6 +225,7 @@ setInterval(() => { if (screen !== 'game' && !document.hidden) showParade(); }, 
 
 function goHome(error = '') {
   card.hide();
+  playTheme('accueil');
   const back = screen === 'game';
   stage?.frameFor('home');
   screen = 'home';
@@ -239,7 +244,7 @@ function goHome(error = '') {
       <button class="btn main" value="create">Créer une partie</button>
       <div class="row"><label><span class="sr">ID de la partie</span><input class="field" name="code" maxlength="5" placeholder="ID de la partie" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}"></label>
       <button class="btn" value="join">Rejoindre</button></div>
-      <div class="foot"><button class="link" value="solo">Jouer seul</button><button class="link" type="button" data-do="rules">Lire les règles</button></div>
+      <div class="foot"><button class="link" value="solo">Jouer seul</button><button class="link" type="button" data-do="rules">Lire les règles</button><button class="link" type="button" data-do="sound">Son</button></div>
     </form></div>`;
   const form = $('form', app);
   form.code.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('[value=join]', form).click(); } });
@@ -264,11 +269,12 @@ async function enter(run, message, id = '') {
 function renderLobby() {
   if (screen === 'game') { stage?.frameFor('home'); showParade(); }
   screen = 'lobby';
+  playTheme('accueil');
   const host = state.me === 0, n = state.seats.filter((s) => s.online).length;
   app.innerHTML = `<div class="home"><div class="plate lobby">
     <h2>ID de la partie</h2>
     <strong class="code">${esc(state.code)}</strong>
-    <div class="actions"><button class="btn" data-do="copy">Copier le lien</button><button class="link" data-do="rules">Règles</button><button class="link" data-do="leave">Quitter</button></div>
+    <div class="actions"><button class="btn" data-do="copy">Copier le lien</button><button class="link" data-do="rules">Règles</button><button class="link" data-do="sound">Son</button><button class="link" data-do="leave">Quitter</button></div>
     <ul class="seats">${Array.from({ length: 4 }, (_, i) => {
       const s = state.seats[i];
       return s ? `<li><span>${esc(s.name)}</span><small>${[i === state.me && 'toi', s.host && 'hôte', !s.online && 'déconnecté'].filter(Boolean).join(', ')}</small></li>` : '<li class="free">Siège libre</li>';
@@ -301,6 +307,8 @@ function render({ locked = false } = {}) {
     if (g.enemy) setSuit(suitOf(g.enemy.card));
   }
   if (g.enemy && !locked && stage && stage.card !== g.enemy.card) stage.show(g.enemy.card, { instant: true });
+  // Victoire : le bal reprend. Défaite : le silence.
+  if (!locked) { if (g.phase === 'won') playTheme('accueil'); else if (g.phase === 'lost') stopMusic(); else battleTheme(g.enemy.card); }
   if (g.enemy) stage?.wounds(1 - g.enemy.hp / g.enemy.maxHp);
   $('.emotes').hidden = state.seats.length < 2;
 
@@ -343,7 +351,7 @@ function renderSide(g) {
   const fallen = new Set(g.defeated);
   $('.side').innerHTML = `
     <div class="tools">${net.solitary ? '' : `<button class="tool codebtn" data-do="copy" title="Copier le lien d'invitation">${esc(state.code)}</button>`}
-      <button class="tool" data-do="mute" aria-pressed="${isMuted()}">${isMuted() ? 'Muet' : 'Son'}</button>
+      <button class="tool" data-do="sound">Son</button>
       <button class="tool" data-do="rules" aria-label="Règles">?</button><button class="tool" data-do="leave" aria-label="Quitter la partie">✕</button></div>
     <ul class="players">${state.seats.map((s, i) => `<li class="${i === g.turn ? 'turn' : ''} ${s.online ? '' : 'off'}">
       <span class="who">${esc(s.name)}${i === state.me && state.seats.length > 1 ? ' (toi)' : ''}</span>
@@ -508,7 +516,7 @@ const DO = {
   ghost: () => order({ t: 'ghost' }),
   suggest: () => { selected = new Set(cheapestDiscard(state.game.hand, attackOf(state.game.enemy)) ?? []); render(); },
   again: () => { const solo = state.seats.length === 1; net.send({ t: 'lobby' }); if (solo) net.send({ t: 'start' }); },
-  mute: () => { toggleMute(); renderSide(state.game); },
+  sound: () => { mixer.hidden = !mixer.hidden; if (!mixer.hidden) $('input', mixer).focus(); },
   emotes: (b) => { const m = $('.emotes .menu'); m.hidden = !m.hidden; b.setAttribute('aria-expanded', !m.hidden); },
   leave: () => {
     const playing = state?.game && !['won', 'lost'].includes(state.game.phase);
@@ -524,6 +532,7 @@ const DO = {
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
+  if (!mixer.contains(e.target) && b?.dataset.do !== 'sound') mixer.hidden = true;
   if (!b) { if (e.target.id === 'rules') e.target.close(); return; }
   if (b.closest('.hand')) return toggleCard(b.dataset.card);
   if (b.dataset.emote) { net.send({ t: 'emote', i: Number(b.dataset.emote) }); $('.emotes .menu').hidden = true; return; }
@@ -532,6 +541,20 @@ document.addEventListener('click', (e) => {
   if ((busy || pending) && ['again', 'suggest'].includes(act)) return;
   DO[act]?.(b);
 });
+
+// --- Réglages du son -------------------------------------------------------------------
+
+const mixer = Object.assign(document.createElement('div'), { className: 'mixer plate', hidden: true });
+mixer.setAttribute('role', 'group');
+mixer.setAttribute('aria-label', 'Réglages du son');
+mixer.innerHTML = [['music', 'Musique'], ['fx', 'Effets']].map(([k, t]) => `<label>${t}<input type="range" min="0" max="100" step="5" data-level="${k}" value="${Math.round(levels[k] * 100)}"></label>`).join('');
+document.body.append(mixer);
+mixer.addEventListener('input', (e) => {
+  setVolume(e.target.dataset.level, e.target.value / 100);
+  if (e.target.dataset.level === 'music') setLevel();
+});
+mixer.addEventListener('change', (e) => { if (e.target.dataset.level === 'fx') sound('card'); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') mixer.hidden = true; });
 
 // --- Démarrage ------------------------------------------------------------------------
 

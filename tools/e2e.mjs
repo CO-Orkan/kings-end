@@ -1,5 +1,5 @@
 // Scénarios dans de vrais navigateurs, à travers le vrai courtier PeerJS.
-// Usage : npm start, puis node tools/e2e.mjs <duo|quatre|solo|solofin|fiche> [url]
+// Usage : npm start, puis node tools/e2e.mjs <duo|quatre|solo|solofin|fiche|musique> [url]
 import { chromium } from 'playwright-core';
 import { mkdir } from 'node:fs/promises';
 const [, , part = 'duo', url = 'http://localhost:3000/'] = process.argv;
@@ -149,6 +149,34 @@ const scenarios = {
     check(quick[0] === 'true' && !quick[1], 'appui bref : carte choisie, pas de fiche');
     await p.click('[data-do=play]'); await p.waitForSelector('.blow', { timeout: 6000 }); await p.waitForTimeout(90); await shot(p, 'coup-en-jeu');
     check(true, 'coup porté avec chiffres');
+  },
+  /** Thèmes : départ au premier geste, changement selon l'ennemi, boucle sans trou, réglages. */
+  async musique() {
+    const p = await player('Zoe'), get = () => p.evaluate(async () => (await import('./js/music.js')).inspect());
+    const until = async (name) => { for (let i = 0; i < 80; i++) { const s = await get(); if (s.playing === name && s.gain > 0.9) return true; await p.waitForTimeout(100); } say(JSON.stringify(await get())); return false; };
+    await p.click('.home h1');
+    check(await until('accueil'), "le bal démarre à l'accueil");
+    // Chaque boucle : on se place juste avant la couture et on écoute le niveau pendant le passage.
+    for (const name of ['accueil', 'valets', 'dames', 'rois']) {
+      const r = await p.evaluate(async (name) => {
+        const m = await import('./js/music.js'), nap = (ms) => new Promise((f) => setTimeout(f, ms));
+        m.playTheme(name);
+        for (let i = 0; i < 80 && !(m.inspect().playing === name && m.inspect().gain > 0.9); i++) await nap(100);
+        const [a, b] = m.TRACKS[name], n0 = m.inspect().loops, an = m.tap(), d = new Float32Array(4096), lv = [];
+        m.seek(b - 5);
+        for (let i = 0; i < 130; i++) { await nap(50); an.getFloatTimeDomainData(d); lv.push(10 * Math.log10(d.reduce((s, v) => s + v * v, 0) / 4096 + 1e-9)); }
+        const s = m.inspect(), mean = (l) => l.reduce((x, y) => x + y, 0) / l.length;
+        return { boucle: s.loops - n0, ms: s.drift === null ? null : Math.round(s.drift * 1000), reprise: s.time > a && s.time < a + 6, avant: Math.round(mean(lv.slice(15, 70))), pendant: Math.round(mean(lv.slice(86, 114))) };
+      }, name);
+      check(r.boucle === 1 && r.reprise && r.ms !== null && Math.abs(r.ms) <= 25 && r.pendant > r.avant - 6, `${name} : ${r.boucle} boucle, calée à ${r.ms} ms, niveau ${r.avant} → ${r.pendant} dB`);
+    }
+    await p.click('[value=solo]'); await settled([p]);
+    check(await until('valets'), 'le thème des Valets prend la suite en partie');
+    await p.click('[data-do=sound]'); await shot(p, 'reglages');
+    await p.fill('[data-level=music]', '0'); await p.waitForTimeout(700);
+    check((await get()).playing === null, 'musique à zéro : arrêtée');
+    await p.fill('[data-level=music]', '60');
+    check(await until('valets'), 'musique remontée : elle repart');
   },
   async solofin() {
     const p = await player('Zoe', { width: 1366, height: 768 });

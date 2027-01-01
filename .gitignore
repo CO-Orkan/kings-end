@@ -1,3 +1,6 @@
 node_modules/
 *.log
 .shots/
+
+# Exports Suno d'origine : le jeu sert les versions allégées
+docs/music/King's End - *

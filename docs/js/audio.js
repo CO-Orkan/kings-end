@@ -2,8 +2,12 @@
 // synthétisés, le tout dans la réverbération d'une grande salle.
 const BANK = { card: 3, cloth: 2, slash: 4, coins: 2, door: 2, creak: 1, pot: 1, tap: 2, punch: 5, stone: 5, plate: 3, wood: 3, glass: 3, bell: 2 };
 const files = new Map(), clips = new Map();
-let ctx, dry, hall, muted = false;
-try { muted = localStorage.getItem('ke-muted') === '1'; } catch { /* stockage indisponible */ }
+let ctx, master, dry, hall;
+export const levels = { fx: 0.8, music: 0.55 };
+try {
+  if (localStorage.getItem('ke-muted') === '1') levels.fx = levels.music = 0; // ancien réglage
+  Object.assign(levels, JSON.parse(localStorage.getItem('ke-levels')));
+} catch { /* stockage indisponible */ }
 
 async function load(file) {
   const r = await fetch(new URL(`../audio/${file}.mp3`, import.meta.url));
@@ -17,8 +21,9 @@ for (const [name, n] of Object.entries(BANK)) for (let i = 0; i < n; i++) {
 /** Construit la table de mixage. Accepte un OfflineAudioContext, pour les tests. */
 export async function setup(context) {
   ctx = context;
-  const master = ctx.createGain(), glue = ctx.createDynamicsCompressor(), clip = ctx.createWaveShaper();
-  master.gain.value = 0.8;
+  const glue = ctx.createDynamicsCompressor(), clip = ctx.createWaveShaper();
+  master = ctx.createGain();
+  master.gain.value = levels.fx;
   glue.threshold.value = -16; glue.ratio.value = 4; glue.attack.value = 0.004; glue.release.value = 0.18;
   clip.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.3) * 0.92);
   master.connect(glue).connect(clip).connect(ctx.destination);
@@ -163,8 +168,8 @@ const FLESH = {
 const SOUNDS = {
   pick: () => { hit('tap', { vol: 0.6, rate: 1.4, wet: 0.05 }); hit('card', { vol: 0.22, rate: 1.5, wet: 0.05 }); },
   info: ({ suit = 'H', rank } = {}) => {
-    if (rank) return VOICES[suit](NOTES[rank - 1]);
-    lute(D.D4, { vol: 0.28 }); lute(415.3, { vol: 0.28, at: 0.09 }); // le Bouffon sonne faux, exprès
+    if (rank) return VOICES[suit](NOTES[rank - 1], 1.7);
+    lute(D.D4, { vol: 0.45 }); lute(415.3, { vol: 0.45, at: 0.09 }); // le Bouffon sonne faux, exprès
   },
   card: () => { hit('card', { vol: 0.6, wet: 0.12 }); hit('tap', { vol: 0.4, at: 0.07, wet: 0.1 }); },
   turn: () => strum(['D4', 'A4'], 0.11, { vol: 0.34 }),
@@ -215,21 +220,30 @@ const SOUNDS = {
 export const soundNames = Object.keys(SOUNDS);
 export const trigger = (name, arg = {}) => SOUNDS[name](arg);
 
+let listener = () => {};
+export const onSound = (fn) => { listener = fn; };
+
+/** Ouvre la sortie audio à la demande. Renvoie null si le navigateur n'en a pas. */
+export function boot() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!ctx && Ctx) setup(new Ctx({ latencyHint: 'interactive' }));
+  return ctx ?? null;
+}
 export function play(name, arg) {
-  if (muted) return;
+  if (!levels.fx) return;
   try {
-    if (!ctx) setup(new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }));
+    if (!boot()) return;
     if (ctx.state === 'suspended') ctx.resume();
     trigger(name, arg);
+    listener(name, arg);
   } catch (e) { console.warn('son', e); }
 }
 // Les navigateurs n'autorisent le son qu'après un geste : on prépare tout au premier.
-addEventListener('pointerdown', () => { if (!ctx && !muted) try { setup(new (window.AudioContext || window.webkitAudioContext)()); } catch { /* pas de son */ } }, { once: true });
+addEventListener('pointerdown', () => { try { boot(); } catch { /* pas de son */ } }, { once: true });
 
-export const isMuted = () => muted;
-export function toggleMute() {
-  muted = !muted;
-  try { localStorage.setItem('ke-muted', muted ? '1' : '0'); } catch { /* idem */ }
-  if (!muted) play('turn');
-  return muted;
+/** Règle un volume ('fx' ou 'music'), de 0 à 1, et le mémorise. */
+export function setVolume(kind, v) {
+  levels[kind] = v;
+  if (kind === 'fx' && ctx) master.gain.setTargetAtTime(v, ctx.currentTime, 0.02);
+  try { localStorage.setItem('ke-levels', JSON.stringify(levels)); } catch { /* stockage indisponible */ }
 }

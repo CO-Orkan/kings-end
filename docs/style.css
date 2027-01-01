@@ -168,6 +168,11 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .table .card { pointer-events: auto; }
 .card { -webkit-touch-callout: none; user-select: none; touch-action: manipulation; }
 
+.mixer { position: fixed; z-index: 45; right: clamp(14px, 2.4vw, 36px); top: 82px; width: 264px; display: grid; gap: 12px; }
+body:has(.home) .mixer { right: auto; left: clamp(18px, 6vw, 90px); top: auto; bottom: 22px; }
+.mixer label { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 10px; }
+.mixer input { width: 100%; height: 32px; accent-color: var(--ink); cursor: pointer; }
+
 .emotes { position: absolute; right: clamp(14px, 2.4vw, 36px); bottom: 18px; }
 .emotes .menu { position: absolute; right: 0; bottom: 54px; width: 190px; display: grid; background: var(--paper); border: 2px solid var(--ink); z-index: 10; }
 .emotes .menu button { text-align: left; padding: 8px 12px; min-height: 40px; }
