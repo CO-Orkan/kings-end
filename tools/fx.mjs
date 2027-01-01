@@ -44,18 +44,25 @@ if (part === 'images') {
     }
     // Justesse : hauteur mesurée de la note de chaque rang, par autocorrélation.
     const notes = [];
-    for (let rank = 1; rank <= 13; rank++) {
-      const c = new OfflineAudioContext(2, 44100, 44100);
-      await a.setup(c); a.trigger('info', { rank });
-      const d = (await c.startRendering()).getChannelData(0), at = (l) => { let s = 0; for (let i = 9000; i < 17000; i++) s += d[i] * d[i + l]; return s; };
-      const want = 44100 / a.NOTES[rank - 1];
-      let best = 0, top = -Infinity;
-      for (let l = Math.floor(want * 0.7); l < want * 1.4; l++) { const v = at(l); if (v > top) { top = v; best = l; } }
-      const [x, y, z] = [at(best - 1), top, at(best + 1)], lag = best + (x - z) / (2 * (x - 2 * y + z));
-      notes.push({ rang: rank, 'visée Hz': a.NOTES[rank - 1], 'mesurée Hz': +(44100 / lag).toFixed(1), 'écart cents': Math.round(1200 * Math.log2(want / lag)) });
+    for (const suit of 'HDCS') {
+      const row = { enseigne: suit, pireÉcart: 0, fortMin: 0, fortMax: -99 };
+      for (let rank = 1; rank <= 13; rank++) {
+        const c = new OfflineAudioContext(2, 30000, 44100);
+        await a.setup(c); a.trigger('info', { suit, rank });
+        const d = (await c.startRendering()).getChannelData(0), at = (l) => { let s = 0; for (let i = 6000; i < 14000; i++) s += d[i] * d[i + l]; return s; };
+        const want = 44100 / a.NOTES[rank - 1];
+        let best = 0, top = -Infinity, e = 0;
+        for (let l = Math.floor(want * 0.7); l < want * 1.4; l++) { const v = at(l); if (v > top) { top = v; best = l; } }
+        const [x, y, z] = [at(best - 1), top, at(best + 1)], cents = Math.round(1200 * Math.log2(want / (best + (x - z) / (2 * (x - 2 * y + z)))));
+        if (Math.abs(cents) > Math.abs(row.pireÉcart)) row.pireÉcart = cents;
+        for (let i = 0; i < 13230; i++) e += d[i] * d[i];
+        const db = Math.round(10 * Math.log10(e / 13230 + 1e-9));
+        row.fortMin = Math.min(row.fortMin, db); row.fortMax = Math.max(row.fortMax, db);
+      }
+      notes.push(row);
     }
-    return Object.assign([out, notes]);
-  }).then(([out, notes]) => { console.table(notes); bad += notes.filter((n) => Math.abs(n['écart cents']) > 15).length; return out; });
+    return [out, notes];
+  }).then(([out, notes]) => { console.table(notes); bad += notes.filter((n) => Math.abs(n.pireÉcart) > 15 || n.fortMax - n.fortMin > 6).length; return out; });
   console.table(rows);
   bad += rows.filter((r) => r.nan || r.crête < 0.02 || r.crête > 0.99).length;
 }

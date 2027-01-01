@@ -83,17 +83,24 @@ function air(vol, { from = 300, to = 3000, dur = 0.4, at = 0, swell = true, q = 
 }
 /** Corde pincée (Karplus-Strong) : le luth de la cour. */
 const strings = new Map();
-function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5 } = {}) {
-  let b = strings.get(freq);
+function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5, steel = false } = {}) {
+  const key = freq + (steel ? 's' : ''), soft = steel ? 0.12 : 0.5; // une corde d'acier perd moins ses aigus
+  let b = strings.get(key);
   if (!b || b.sampleRate !== ctx.sampleRate) {
-    const sr = ctx.sampleRate, len = Math.floor(sr * 1.9), N = Math.round(sr / freq - 0.5); // le filtre ajoute un demi-échantillon
+    const sr = ctx.sampleRate, len = Math.floor(sr * 1.9), N = Math.round(sr / freq - soft); // compense le retard du filtre
     b = ctx.createBuffer(1, len, sr);
     const d = b.getChannelData(0);
     let prev = 0;
-    for (let i = 0; i < N; i++) { prev += (Math.random() * 2 - 1 - prev) * 0.55; d[i] = prev; }
-    for (let i = N; i < len; i++) d[i] = 0.4985 * (d[i - N] + d[i - N + (i > N ? -1 : 0)]);
+    for (let i = 0; i < N; i++) { prev += (Math.random() * 2 - 1 - prev) * (steel ? 0.95 : 0.55); d[i] = prev; }
+    for (let i = N; i < len; i++) d[i] = 0.997 * (d[i - N] * (1 - soft) + d[i - N - (i > N ? 1 : 0)] * soft);
     for (let i = 0; i < 2000; i++) d[len - 1 - i] *= i / 2000;
-    strings.set(freq, b);
+    // Chaque corde part d'un bruit aléatoire : on égalise son niveau.
+    let power = 0;
+    const head = Math.floor(sr * 0.3);
+    for (let i = 0; i < head; i++) power += d[i] * d[i];
+    const level = 0.13 / Math.sqrt(power / head || 1);
+    for (let i = 0; i < len; i++) d[i] *= level;
+    strings.set(key, b);
   }
   const s = ctx.createBufferSource();
   s.buffer = b; out(s, vol, wet, pan); s.start(ctx.currentTime + at);
@@ -103,6 +110,26 @@ const strum = (notes, step = 0.045, o = {}) => notes.forEach((n, i) => lute(D[n]
 
 // Une note par rang, de l'As (grave) au Roi (aigu), en ré mineur : lire sa main compose une mélodie.
 export const NOTES = [146.83, 164.81, 174.61, 196, 220, 233.08, 261.63, 293.66, 329.63, 349.23, 392, 440, 587.33];
+
+/** Son frappé : des partiels [rapport, niveau, durée] qui s'éteignent chacun à leur rythme. */
+function struck(freq, partials, { vol = 0.3, wet = 0.5 } = {}) {
+  const t = ctx.currentTime, mix = ctx.createGain();
+  for (const [ratio, level, dur] of partials) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq * ratio;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(level, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(mix);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  out(mix, vol, wet);
+}
+// Un instrument par enseigne : le rang donne la note, l'enseigne donne le timbre.
+const VOICES = {
+  H: (f) => lute(f, { vol: 0.34, wet: 0.4 }),
+  D: (f) => struck(f, [[1, 1, 1.5], [2, 0.45, 1.1], [3, 0.3, 0.7], [5.4, 0.22, 0.35], [8.9, 0.1, 0.15]], { vol: 0.14, wet: 0.85 }), // carillon de verre
+  C: (f) => { struck(f, [[1, 1, 0.75], [3.95, 0.35, 0.16], [9.2, 0.14, 0.05]], { vol: 0.3, wet: 0.25 }); hit('tap', { vol: 0.3, rate: 1.1, wet: 0.1 }); }, // marimba
+  S: (f) => { lute(f, { vol: 0.3, wet: 0.45, steel: true }); lute(f * 2, { vol: 0.1, wet: 0.45, steel: true }); hit('slash', { vol: 0.05, rate: 1.7, wet: 0.3 }); }, // clavecin d'acier
+};
 
 // Matière propre à chaque enseigne, ajoutée à l'impact.
 const FLESH = {
@@ -115,8 +142,8 @@ const FLESH = {
 
 const SOUNDS = {
   pick: () => { hit('tap', { vol: 0.6, rate: 1.4, wet: 0.05 }); hit('card', { vol: 0.22, rate: 1.5, wet: 0.05 }); },
-  info: ({ rank } = {}) => {
-    if (rank) return lute(NOTES[rank - 1], { vol: 0.34, wet: 0.4 });
+  info: ({ suit = 'H', rank } = {}) => {
+    if (rank) return VOICES[suit](NOTES[rank - 1]);
     lute(D.D4, { vol: 0.28 }); lute(415.3, { vol: 0.28, at: 0.09 }); // le Bouffon sonne faux, exprès
   },
   card: () => { hit('card', { vol: 0.6, wet: 0.12 }); hit('tap', { vol: 0.4, at: 0.07, wet: 0.1 }); },

@@ -452,7 +452,7 @@ function renderEnd(g, locked) {
 
 // --- Fiche d'une carte -----------------------------------------------------------------
 
-const card = inspector({ content: cardSheet, onOpen: (c) => sound('info', { rank: c[0] === 'X' ? 0 : Number(c.slice(1)) }) });
+const card = inspector({ content: cardSheet, onOpen: (c) => sound('info', { suit: suitOf(c), rank: c[0] === 'X' ? 0 : Number(c.slice(1)) }) });
 
 function cardSheet(c) {
   const g = state?.game;
