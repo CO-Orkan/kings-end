@@ -79,9 +79,10 @@ if (part === 'images') {
       notes.push(row);
     }
     return [out, notes];
-  }).then(([out, notes]) => { console.table(notes); bad += notes.filter((n) => Math.abs(n.pireÉcart) > 15 || n.fortMax - n.fortMin > 6).length; return out; });
+  }).then(([out, notes]) => { console.table(notes); const off = notes.filter((n) => Math.abs(n.pireÉcart) > 15 || n.fortMax - n.fortMin > 6); bad += off.length; for (const n of off) console.log('HORS TOLÉRANCE', JSON.stringify(n)); return out; });
   console.table(rows);
-  bad += rows.filter((r) => r.nan || r.crête < 0.02 || r.crête > 0.99).length;
+  const off = rows.filter((r) => r.nan || r.crête < 0.02 || r.crête > 0.99); bad += off.length;
+  for (const r of off) console.log('HORS TOLÉRANCE', JSON.stringify(r));
 }
 await b.close();
 console.log(part, bad ? 'ÉCHEC' : 'OK'); process.exit(bad ? 1 : 0);

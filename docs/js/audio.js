@@ -5,8 +5,13 @@ const files = new Map(), clips = new Map();
 let ctx, dry, hall, muted = false;
 try { muted = localStorage.getItem('ke-muted') === '1'; } catch { /* stockage indisponible */ }
 
+async function load(file) {
+  const r = await fetch(new URL(`../audio/${file}.mp3`, import.meta.url));
+  if (!r.ok) throw new Error(`${file} : ${r.status}`);
+  return r.arrayBuffer();
+}
 for (const [name, n] of Object.entries(BANK)) for (let i = 0; i < n; i++) {
-  files.set(name + i, fetch(new URL(`../audio/${name}${i}.mp3`, import.meta.url)).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  files.set(name + i, load(`${name}${i}`).catch(() => load(`${name}${i}`)).catch(() => null)); // un second essai si le réseau flanche
 }
 
 /** Construit la table de mixage. Accepte un OfflineAudioContext, pour les tests. */
@@ -90,8 +95,9 @@ function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5, steel = false } = {
     const sr = ctx.sampleRate, len = Math.floor(sr * 1.9), N = Math.round(sr / freq - soft); // compense le retard du filtre
     b = ctx.createBuffer(1, len, sr);
     const d = b.getChannelData(0);
-    let prev = 0;
-    for (let i = 0; i < N; i++) { prev += (Math.random() * 2 - 1 - prev) * (steel ? 0.95 : 0.55); d[i] = prev; }
+    let prev = 0, mean = 0;
+    for (let i = 0; i < N; i++) { prev += (Math.random() * 2 - 1 - prev) * (steel ? 0.95 : 0.55); d[i] = prev; mean += prev / N; }
+    for (let i = 0; i < N; i++) d[i] -= mean; // un décalage constant, inaudible, fausserait le volume
     for (let i = N; i < len; i++) d[i] = 0.997 * (d[i - N] * (1 - soft) + d[i - N - (i > N ? 1 : 0)] * soft);
     for (let i = 0; i < 2000; i++) d[len - 1 - i] *= i / 2000;
     // Chaque corde part d'un bruit aléatoire : on égalise son niveau.
