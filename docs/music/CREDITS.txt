@@ -1,2 +1,2 @@
-Musiques de King's End : créées avec Suno par l'auteur du projet.
+Musiques originales de King's End, par CO-Orkan. Tous droits réservés.
 accueil (bal), valets, dames, rois. Versions allégées pour le web ; les points de boucle sont dans js/music.js.
