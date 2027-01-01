@@ -116,18 +116,18 @@ async function animate(next, fast) {
         });
         break;
       case 'defeat':
-        call(e.exact ? 'Coup parfait : rallié à la pioche !' : `${NAMES[e.card]} s'effondre`, e.exact); sound(e.exact ? 'exact' : 'defeat');
+        call(e.exact ? 'Coup parfait : rallié à la pioche !' : `${NAMES[e.card]} s'effondre`, e.exact); sound(e.exact ? 'exact' : 'defeat', { card: e.card });
         cur.game.played = []; cur.game.defeated.push(e.card); cur.game[e.exact ? 'tavern' : 'discard'] += 1; redraw();
         if (fast) await stage?.show(null); else await (stage ? stage.defeat(e.exact) : wait(900));
         break;
       case 'enemy':
-        setSuit(suitOf(e.card)); sound('enemy');
+        setSuit(suitOf(e.card)); sound('enemy', { card: e.card });
         if (cur) { cur.game = { ...g, hand: cur.game.hand, counts: cur.game.counts }; redraw(); } else { state = next; render({ locked: true }); }
         call(NAMES[e.card]);
         if (stage) await stage.show(e.card, { instant: fast }); else await pause(900);
         break;
       case 'strike':
-        sound('strike', { atk: e.atk });
+        sound('strike', { atk: e.atk, card: cur.game.enemy.card });
         call(e.to === next.me ? `Tu encaisses ${e.atk}` : `${who(e.to)} encaisse ${e.atk}`);
         if (stage && !fast) await stage.strike(e.atk); else await pause(500);
         break;

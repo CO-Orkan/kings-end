@@ -6,7 +6,7 @@ const b = await chromium.launch({ channel: 'msedge', args: ['--ignore-gpu-blockl
 const p = await b.newPage({ viewport: { width: 960, height: 600 } });
 let bad = 0;
 p.on('pageerror', (e) => { bad++; console.log('ERREUR', e.message); });
-p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(m.text().slice(0, 600)); });
+p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) || m.text().startsWith('thème')) console.log(m.text().slice(0, 600)); });
 await p.route('**/_lab.html', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><style>body{margin:0}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas>' }));
 await p.goto(url + '_lab.html');
 if (part === 'images') {
@@ -29,7 +29,8 @@ if (part === 'images') {
 } else {
   const rows = await p.evaluate(async () => {
     const a = await import('./js/audio.js'), out = [];
-    const list = a.soundNames.flatMap((n) => (n === 'hit' || n === 'wind' ? [1, 2, 3, 4].map((tier) => [n, { tier, suits: ['S'], ms: 400 }, n + tier]) : [[n, n === 'strike' ? { atk: 20 } : {}, n]]));
+    const list = a.soundNames.flatMap((n) => (n === 'hit' || n === 'wind' ? [1, 2, 3, 4].map((tier) => [n, { tier, suits: ['S'], ms: 400 }, n + tier]) : ['enemy', 'strike', 'defeat', 'exact'].includes(n)
+        ? ['H11', 'D12', 'C13', 'S13'].map((card) => [n, { atk: 20, card }, `${n} ${card}`]) : [[n, {}, n]]));
     for (const [n, arg, label] of list) {
       const c = new OfflineAudioContext(2, 44100 * 4, 44100);
       await a.setup(c); a.trigger(n, arg);
@@ -42,6 +43,22 @@ if (part === 'images') {
       }
       out.push({ son: label, crête: +peak.toFixed(2), 'force dB': Math.round(10 * Math.log10(best + 1e-9)), 'durée s': +(end / 44100).toFixed(2), nan });
     }
+    // Le thème d'un ennemi s'entend-il dans le fracas ? Gain d'énergie entre 200 et 2000 Hz, en dB.
+    const heard = {};
+    for (const n of ['enemy', 'strike', 'defeat']) for (const card of ['H13', 'D11', 'C12', 'S13']) {
+      const band = [];
+      for (const off of [false, true]) {
+        const c = new OfflineAudioContext(2, 66150, 44100); let e = 0;
+        a.withoutThemes(off); await a.setup(c); a.trigger(n, { atk: 20, card });
+        const buf = await c.startRendering(), f = new OfflineAudioContext(1, 66150, 44100), s = f.createBufferSource(), hp = f.createBiquadFilter(), lp = f.createBiquadFilter();
+        hp.type = 'highpass'; hp.frequency.value = 200; lp.frequency.value = 2000; s.buffer = buf; s.connect(hp).connect(lp).connect(f.destination); s.start();
+        for (const v of (await f.startRendering()).getChannelData(0)) e += v * v;
+        band.push(10 * Math.log10(e));
+      }
+      (heard[n] ??= {})[card] = +(band[0] - band[1]).toFixed(1);
+    }
+    a.withoutThemes(false);
+    console.log('thème audible (dB) ' + JSON.stringify(heard));
     // Justesse : hauteur mesurée de la note de chaque rang, par autocorrélation.
     const notes = [];
     for (const suit of 'HDCS') {

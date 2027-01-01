@@ -105,15 +105,15 @@ function lute(freq, { vol = 0.4, at = 0, pan = 0, wet = 0.5, steel = false } = {
   const s = ctx.createBufferSource();
   s.buffer = b; out(s, vol, wet, pan); s.start(ctx.currentTime + at);
 }
-const D = { D2: 73.4, A2: 110, D3: 146.8, F3: 174.6, G3: 196, A3: 220, Bb3: 233.1, C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, Fs4: 370, G4: 392, A4: 440, D5: 587.3, Fs5: 740 };
+const D = { Gs3: 207.7, D2: 73.4, A2: 110, D3: 146.8, F3: 174.6, G3: 196, A3: 220, Bb3: 233.1, C4: 261.6, D4: 293.7, E4: 329.6, F4: 349.2, Fs4: 370, G4: 392, A4: 440, D5: 587.3, Fs5: 740 };
 const strum = (notes, step = 0.045, o = {}) => notes.forEach((n, i) => lute(D[n], { ...o, at: (o.at ?? 0) + i * step, pan: (i / notes.length - 0.5) * 0.5 }));
 
 // Une note par rang, de l'As (grave) au Roi (aigu), en ré mineur : lire sa main compose une mélodie.
 export const NOTES = [146.83, 164.81, 174.61, 196, 220, 233.08, 261.63, 293.66, 329.63, 349.23, 392, 440, 587.33];
 
 /** Son frappé : des partiels [rapport, niveau, durée] qui s'éteignent chacun à leur rythme. */
-function struck(freq, partials, { vol = 0.3, wet = 0.5 } = {}) {
-  const t = ctx.currentTime, mix = ctx.createGain();
+function struck(freq, partials, { vol = 0.3, wet = 0.5, at = 0 } = {}) {
+  const t = ctx.currentTime + at, mix = ctx.createGain();
   for (const [ratio, level, dur] of partials) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = freq * ratio;
@@ -125,11 +125,25 @@ function struck(freq, partials, { vol = 0.3, wet = 0.5 } = {}) {
 }
 // Un instrument par enseigne : le rang donne la note, l'enseigne donne le timbre.
 const VOICES = {
-  H: (f) => lute(f, { vol: 0.34, wet: 0.4 }),
-  D: (f) => struck(f, [[1, 1, 1.5], [2, 0.45, 1.1], [3, 0.3, 0.7], [5.4, 0.22, 0.35], [8.9, 0.1, 0.15]], { vol: 0.14, wet: 0.85 }), // carillon de verre
-  C: (f) => { struck(f, [[1, 1, 0.75], [3.95, 0.35, 0.16], [9.2, 0.14, 0.05]], { vol: 0.3, wet: 0.25 }); hit('tap', { vol: 0.3, rate: 1.1, wet: 0.1 }); }, // marimba
-  S: (f) => { lute(f, { vol: 0.3, wet: 0.45, steel: true }); lute(f * 2, { vol: 0.1, wet: 0.45, steel: true }); hit('slash', { vol: 0.05, rate: 1.7, wet: 0.3 }); }, // clavecin d'acier
+  H: (f, v = 1, at = 0) => lute(f, { vol: 0.34 * v, wet: 0.4, at }),
+  D: (f, v = 1, at = 0) => struck(f, [[1, 1, 1.5], [2, 0.45, 1.1], [3, 0.3, 0.7], [5.4, 0.22, 0.35], [8.9, 0.1, 0.15]], { vol: 0.14 * v, wet: 0.85, at }), // carillon de verre
+  C: (f, v = 1, at = 0) => { struck(f, [[1, 1, 0.75], [3.95, 0.35, 0.16], [9.2, 0.14, 0.05]], { vol: 0.3 * v, wet: 0.25, at }); hit('tap', { vol: 0.3 * v, rate: 1.1, wet: 0.1, at }); }, // marimba
+  S: (f, v = 1, at = 0) => { lute(f, { vol: 0.3 * v, wet: 0.45, steel: true, at }); lute(f * 2, { vol: 0.1 * v, wet: 0.45, steel: true, at }); hit('slash', { vol: 0.05 * v, rate: 1.7, wet: 0.3, at }); }, // clavecin d'acier
 };
+
+let mutedVoices = false;
+/** Pour les mesures : coupe les thèmes, et révèle ainsi ce qu'ils ajoutent au mixage. */
+export const withoutThemes = (v) => { mutedVoices = v; };
+
+// Thème de chaque rang, en [note, instant] : Valet vif, Dame sinueuse, Roi lent et grave.
+const THEMES = {
+  11: [['D3', 0], ['F3', 0.13], ['A3', 0.26], ['D4', 0.39]],
+  12: [['A3', 0], ['F4', 0.2], ['E4', 0.4], ['D4', 0.6], ['A3', 0.8]],
+  13: [['D2', 0], ['D3', 0], ['A2', 0.36], ['F3', 0.72], ['D2', 1.08], ['D3', 1.08], ['A3', 1.08]],
+};
+/** Joue une suite de notes avec l'instrument de la figure. */
+const sing = (card, notes, vol = 1, at = 0) => (mutedVoices ? null : notes.forEach(([n, t]) => VOICES[card[0]](D[n], vol, at + t)));
+const theme = (card) => THEMES[card.slice(1)];
 
 // Matière propre à chaque enseigne, ajoutée à l'impact.
 const FLESH = {
@@ -167,7 +181,8 @@ const SOUNDS = {
       for (let i = 0; i < 7; i++) hit('stone', { vol: 0.3 - i * 0.03, rate: 0.9 + Math.random() * 0.7, at: 0.22 + i * 0.11 + Math.random() * 0.06, pan: Math.random() * 1.6 - 0.8, wet: 0.5 });
     }
   },
-  strike: ({ atk = 10 }) => {
+  strike: ({ atk = 10, card = 'H11' }) => {
+    sing(card, [['D3', 0], ['Gs3', 0], ['D2', 0.02]], 2.8, 0.27); // accord dissonant, au moment du choc
     const k = atk / 20;
     air(0.5, { from: 180, to: 1300, dur: 0.27 });
     hit('slash', { vol: 0.5, rate: 0.7, at: 0.17 });
@@ -178,13 +193,15 @@ const SOUNDS = {
   D: ({ n = 3 } = {}) => { for (let i = 0; i < Math.min(n, 7); i++) hit('card', { vol: 0.45, rate: 1.15, at: i * 0.075, pan: i * 0.12 - 0.3, wet: 0.1 }); hit('coins', { vol: 0.32, at: 0.05 }); },
   S: () => { hit('plate', { vol: 0.5, rate: 1.05, wet: 0.5 }); hit('slash', { vol: 0.35, rate: 0.9, at: 0.03 }); lute(D.D3, { vol: 0.3 }); },
   immune: () => { hit('plate', { vol: 0.45, rate: 1.5, wet: 0.2 }); hit('tap', { vol: 0.6, rate: 0.7 }); },
-  defeat: () => {
+  defeat: ({ card = 'H11' } = {}) => {
+    // La fin de son thème à l'envers, qui ralentit. Assez court pour laisser entrer l'ennemi suivant.
+    sing(card, [...theme(card)].reverse().slice(0, 4).map(([n], i) => [n, 0.14 * i + 0.03 * i * i]), 3);
     hit('creak', { vol: 0.5, rate: 0.7 });
-    for (let i = 0; i < 12; i++) hit('stone', { vol: 0.62 - i * 0.04, rate: 0.6 + Math.random() * 0.6, at: 0.08 + i * 0.085, pan: Math.random() * 1.4 - 0.7, wet: 0.45 });
+    for (let i = 0; i < 12; i++) hit('stone', { vol: 0.5 - i * 0.035, rate: 0.6 + Math.random() * 0.6, at: 0.08 + i * 0.085, pan: Math.random() * 1.4 - 0.7, wet: 0.45 });
     hit('door', { vol: 0.8, rate: 0.55, at: 0.55, wet: 0.6 }); sub(0.8, { from: 90, to: 25, dur: 1.2, at: 0.5 });
   },
-  exact: () => { strum(['D3', 'A3', 'D4', 'Fs4', 'A4', 'D5'], 0.07, { vol: 0.42, wet: 0.7 }); hit('bell', { vol: 0.35, rate: 0.9, at: 0.1, wet: 0.9 }); hit('coins', { vol: 0.3, at: 0.35 }); },
-  enemy: () => { hit('bell', { vol: 0.6, rate: 0.4, wet: 0.9 }); hit('door', { vol: 0.6, rate: 0.6, wet: 0.6 }); sub(0.45, { from: 60, to: 32, dur: 1.1 }); strum(['D2', 'A2', 'F3'], 0.12, { vol: 0.35, at: 0.18, wet: 0.7 }); },
+  exact: ({ card = 'H11' } = {}) => { sing(card, ['D3', 'A3', 'D4', 'Fs4', 'A4', 'D5'].map((n, i) => [n, i * 0.085]), 1.7); hit('bell', { vol: 0.35, rate: 0.9, at: 0.1, wet: 0.9 }); hit('coins', { vol: 0.3, at: 0.35 }); },
+  enemy: ({ card = 'H11' } = {}) => { hit('bell', { vol: 0.45, rate: 0.4, wet: 0.9 }); hit('door', { vol: 0.5, rate: 0.6, wet: 0.6 }); sub(0.35, { from: 60, to: 32, dur: 1.1 }); sing(card, theme(card), 3, 0.2); },
   jester: () => { strum(['A4', 'D5', 'G4', 'C4', 'Fs5'], 0.085, { vol: 0.32 }); hit('coins', { vol: 0.45 }); hit('glass', { vol: 0.5, at: 0.4, wet: 0.6 }); },
   won: () => { strum(['D3', 'A3', 'D4', 'F4'], 0.05, { vol: 0.4 }); strum(['G3', 'Bb3', 'D4', 'G4'], 0.05, { vol: 0.4, at: 0.65 }); strum(['D3', 'A3', 'D4', 'Fs4', 'A4', 'D5'], 0.06, { vol: 0.46, at: 1.3, wet: 0.8 }); for (const at of [0, 0.65, 1.3]) hit('bell', { vol: 0.35, rate: 0.6, at, wet: 0.9 }); },
   lost: () => { ['D4', 'C4', 'Bb3', 'A3', 'F3', 'D3'].forEach((n, i) => lute(D[n], { vol: 0.42, at: i * 0.27, wet: 0.8 })); for (const at of [0, 1.35]) hit('bell', { vol: 0.6, rate: 0.35, at, wet: 1 }); sub(0.6, { from: 60, to: 26, dur: 1.6, at: 1.35 }); },
